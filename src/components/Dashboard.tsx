@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { LoopItem, UserSettings, HotkeyRecordedPayload } from '../types/electron';
+import LoopLogo from './LoopLogo';
 
 type FilterTab = 'active' | 'archived' | 'all' | 'settings';
 
@@ -13,13 +14,17 @@ const DEFAULT_UI_SETTINGS: UserSettings = {
         lastTriggeredAt: null,
     },
     hotkeys: {
-        capture: { keys: [29, 56], holdMs: 250 },
-        dashboard: { keys: [56, 57] },
+        capture: { keys: [3612, 3640], holdMs: 250 },
+        dashboard: { keys: [57, 3640] },
     },
     cooldowns: {
-        afterCaptureMs: 5 * 60 * 1000,
+        afterCaptureMs: 60 * 1000,
         afterDismissMs: 30 * 60 * 1000,
         afterShownMs: 5 * 60 * 1000,
+    },
+    captureContext: {
+        mode: 'current',
+        customPlatform: '',
     },
 };
 
@@ -45,10 +50,15 @@ function getDefaultSettings(): UserSettings {
 }
 
 const KEY_LABELS: Record<number, string> = {
-    29: 'Ctrl',
-    56: 'Alt',
-    42: 'Shift',
-    3675: 'Win',
+    29: 'Left Ctrl',
+    3612: 'Right Ctrl',
+    56: 'Left Alt',
+    3640: 'Right Alt',
+    3613: 'Right Alt',
+    42: 'Left Shift',
+    54: 'Right Shift',
+    3675: 'Left Cmd',
+    3676: 'Right Cmd',
     57: 'Space',
     28: 'Enter',
     1: 'Esc',
@@ -306,10 +316,18 @@ function Dashboard() {
             {/* Header */}
             <div className="dash-header">
                 <div className="flex items-center justify-between w-full mb-6">
+                    <div className="flex items-center gap-3">
+                        <LoopLogo size={34} />
+                        <div>
+                            <h1 className="text-3xl font-serif font-medium text-[#1c1917] tracking-tight">Loop</h1>
+                            <p className="text-[13px] text-[#57534e] mt-1 font-sans font-medium">
+                                {activeCount} active capture{activeCount !== 1 ? 's' : ''}
+                            </p>
+                        </div>
+                    </div>
                     <div>
-                        <h1 className="text-3xl font-serif font-medium text-[#1c1917] tracking-tight">Loop</h1>
                         <p className="text-[13px] text-[#57534e] mt-1 font-sans font-medium">
-                            {activeCount} active capture{activeCount !== 1 ? 's' : ''}
+                            {filter === 'settings' ? 'Configuration' : 'Quiet context recall'}
                         </p>
                     </div>
                 </div>

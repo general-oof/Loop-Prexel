@@ -1,7 +1,51 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { UserSettings } from '../types/electron';
+import LoopLogo from './LoopLogo';
+
+const isMac = /Mac|Darwin/i.test(navigator.userAgent);
+
+const DEFAULT_HINTS: UserSettings['hotkeys'] =
+    isMac
+        ? {
+            capture: { keys: [3676, 3640], holdMs: 250 },
+            dashboard: { keys: [57, 3640] },
+        }
+        : {
+            capture: { keys: [3612, 3640], holdMs: 250 },
+            dashboard: { keys: [57, 3640] },
+        };
+
+const KEY_LABELS: Record<number, string> = {
+    29: 'Left Ctrl',
+    3612: 'Right Ctrl',
+    56: 'Left Alt',
+    3640: 'Right Alt',
+    3613: 'Right Alt',
+    3675: 'Left Cmd',
+    3676: 'Right Cmd',
+    57: 'Space',
+};
+
+function formatHotkeyKeys(keys: number[]) {
+    return [...keys]
+        .sort((a, b) => a - b)
+        .map((key) => KEY_LABELS[key] || `Key ${key}`);
+}
 
 function Onboarding() {
     const [isExiting, setIsExiting] = useState(false);
+    const [hotkeys, setHotkeys] = useState<UserSettings['hotkeys']>(DEFAULT_HINTS);
+
+    useEffect(() => {
+        window.loopAPI.getUserSettings()
+            .then((settings) => {
+                if (!settings?.hotkeys) return;
+                setHotkeys(settings.hotkeys);
+            })
+            .catch(() => {
+                setHotkeys(DEFAULT_HINTS);
+            });
+    }, []);
 
     const handleDismiss = () => {
         setIsExiting(true);
@@ -34,10 +78,8 @@ function Onboarding() {
             `}>
                 {/* Logo / Icon */}
                 <div className="mb-6 relative">
-                    <div className="w-14 h-14 rounded-2xl bg-stone-900 flex items-center justify-center shadow-lg shadow-stone-200">
-                        <svg className="w-6 h-6 text-[#FDFCF8]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418" />
-                        </svg>
+                    <div className="w-14 h-14 rounded-2xl bg-stone-900/5 flex items-center justify-center shadow-lg shadow-stone-200">
+                        <LoopLogo size={54} />
                     </div>
                 </div>
 
@@ -57,18 +99,24 @@ function Onboarding() {
                     <div className="flex items-center justify-between px-4 py-3 bg-white rounded-xl border border-stone-100 shadow-sm">
                         <span className="text-sm text-[#44403c] font-medium font-sans">Capture</span>
                         <div className="flex gap-1.5">
-                            <kbd className="px-2 py-1 bg-stone-100 rounded-md text-xs font-bold text-stone-600 font-sans border border-stone-200">RCtrl</kbd>
-                            <span className="text-stone-300">+</span>
-                            <kbd className="px-2 py-1 bg-stone-100 rounded-md text-xs font-bold text-stone-600 font-sans border border-stone-200">RAlt</kbd>
+                            {formatHotkeyKeys(hotkeys.capture.keys).map((label, index, arr) => (
+                                <div key={`${label}-${index}`} className="flex items-center gap-1.5">
+                                    <kbd className="px-2 py-1 bg-stone-100 rounded-md text-xs font-bold text-stone-600 font-sans border border-stone-200">{label}</kbd>
+                                    {index < arr.length - 1 && <span className="text-stone-300">+</span>}
+                                </div>
+                            ))}
                         </div>
                     </div>
 
                     <div className="flex items-center justify-between px-4 py-3 bg-white rounded-xl border border-stone-100 shadow-sm">
                         <span className="text-sm text-[#44403c] font-medium font-sans">Dashboard</span>
                         <div className="flex gap-1.5">
-                            <kbd className="px-2 py-1 bg-stone-100 rounded-md text-xs font-bold text-stone-600 font-sans border border-stone-200">RAlt</kbd>
-                            <span className="text-stone-300">+</span>
-                            <kbd className="px-2 py-1 bg-stone-100 rounded-md text-xs font-bold text-stone-600 font-sans border border-stone-200">Space</kbd>
+                            {formatHotkeyKeys(hotkeys.dashboard.keys).map((label, index, arr) => (
+                                <div key={`${label}-${index}`} className="flex items-center gap-1.5">
+                                    <kbd className="px-2 py-1 bg-stone-100 rounded-md text-xs font-bold text-stone-600 font-sans border border-stone-200">{label}</kbd>
+                                    {index < arr.length - 1 && <span className="text-stone-300">+</span>}
+                                </div>
+                            ))}
                         </div>
                     </div>
                 </div>

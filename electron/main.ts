@@ -52,7 +52,7 @@ const DEFAULT_USER_SETTINGS: UserSettings = {
     },
     hotkeys: getDefaultHotkeys(),
     cooldowns: {
-        afterCaptureMs: 5 * 60 * 1000,
+        afterCaptureMs: 60 * 1000,
         afterDismissMs: 30 * 60 * 1000,
         afterShownMs: 5 * 60 * 1000,
     },
@@ -90,23 +90,11 @@ function sanitizeTime(time: string): string {
 }
 
 function sanitizeHotkeys(hotkeys: HotkeySettings): HotkeySettings {
-    const normalizeKey = (code: number) => {
-        // ctrl: left=29, right=3612 -> 29
-        if (code === 29 || code === 3612) return 29;
-        // alt: left=56, right=3613 -> 56
-        if (code === 56 || code === 3613) return 56;
-        // shift: left=42, right=54 -> 42
-        if (code === 42 || code === 54) return 42;
-        // meta: left=3675, right=3676 -> 3675
-        if (code === 3675 || code === 3676) return 3675;
-        return code;
-    };
-
-    const captureKeys = Array.from(new Set((hotkeys.capture.keys || []).map(normalizeKey)))
+    const captureKeys = Array.from(new Set((hotkeys.capture.keys || []).map((k) => Number(k))))
         .filter((k) => Number.isFinite(k))
         .map((k) => Number(k))
         .sort((a, b) => a - b);
-    const dashboardKeys = Array.from(new Set((hotkeys.dashboard.keys || []).map(normalizeKey)))
+    const dashboardKeys = Array.from(new Set((hotkeys.dashboard.keys || []).map((k) => Number(k))))
         .filter((k) => Number.isFinite(k))
         .map((k) => Number(k))
         .sort((a, b) => a - b);
@@ -192,6 +180,13 @@ function loadUserSettings(): UserSettings {
             ...persisted.captureContext,
         },
     };
+
+    // Migration: old default capture cooldown was 5m and felt too strict in practice.
+    // If user still has that exact legacy value, shift it to 1m.
+    if (merged.cooldowns.afterCaptureMs === 5 * 60 * 1000) {
+        merged.cooldowns.afterCaptureMs = 60 * 1000;
+    }
+
     return sanitizeSettings(merged);
 }
 
@@ -370,12 +365,16 @@ async function showOverlay(mode: 'voice' | 'text' = 'voice', contextData?: any) 
     }
 }
 
+function resetOverlayWindowInteractivity() {
+    overlayWindow?.setIgnoreMouseEvents(true, { forward: true });
+    overlayWindow?.setFocusable(false);
+}
+
 function hideOverlay() {
     overlayWindow?.webContents.send('capture:stop');
     // Reset window state when hiding
     setTimeout(() => {
-        overlayWindow?.setIgnoreMouseEvents(true, { forward: true });
-        overlayWindow?.setFocusable(false);
+        resetOverlayWindowInteractivity();
         // We don't hide immediately if animation is playing, but Overlay.tsx calls hideOverlay() 
         // which sends 'overlay:hide' IPC. This function sends 'capture:stop' to UI.
         // The actual hiding happens in ipcMain.on('overlay:hide').
@@ -448,6 +447,7 @@ function setupIPC() {
     });
 
     ipcMain.on('overlay:hide', () => {
+        resetOverlayWindowInteractivity();
         overlayWindow?.hide();
     });
 

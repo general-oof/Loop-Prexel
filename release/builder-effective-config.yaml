@@ -1,0 +1,25 @@
+directories:
+  output: release
+  buildResources: build
+appId: com.loop.context
+productName: Loop
+files:
+  - filter:
+      - dist/**
+      - dist-electron/**
+      - package.json
+asar: true
+win:
+  target:
+    - nsis
+  artifactName: Loop-${version}-setup.${ext}
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.productivity
+  artifactName: Loop-${version}-${arch}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+electronVersion: 33.4.11

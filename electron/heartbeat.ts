@@ -1,12 +1,13 @@
 import { generateContextEmbedding } from './embeddings';
 import { findBestMatches, HybridMatch } from './vectorStore';
-import { getLoopById, markShown, getActiveLoopCount } from './database';
+import { getLoopById, markShown, getActiveLoopCount, getLoopsByContext } from './database';
 import { BrowserWindow } from 'electron';
 import type { UserSettings } from './settingsTypes';
 
 let heartbeatInterval: ReturnType<typeof setInterval> | null = null;
 let lastAppName = '';
 let lastWindowTitle = '';
+let lastDomain = '';
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let overlayWindow: BrowserWindow | null = null;
 
@@ -26,7 +27,7 @@ const DEFAULT_SETTINGS: UserSettings = {
         dashboard: { keys: [] },
     },
     cooldowns: {
-        afterCaptureMs: 5 * 60 * 1000,
+        afterCaptureMs: 60 * 1000,
         afterDismissMs: 30 * 60 * 1000,
         afterShownMs: 5 * 60 * 1000,
     },
@@ -83,21 +84,25 @@ export function startHeartbeat() {
 
             const currentApp = win.owner.name;
             const currentTitle = win.title;
+            const currentDomain = typeof (win as any).url === 'string'
+                ? safelyGetDomain((win as any).url)
+                : undefined;
 
             // Skip if context hasn't changed
-            if (currentApp === lastAppName && currentTitle === lastWindowTitle) {
+            if (currentApp === lastAppName && currentTitle === lastWindowTitle && (currentDomain || '') === lastDomain) {
                 return;
             }
 
             console.log(`[Loop] Context changed: ${currentApp} — ${currentTitle.substring(0, 50)}`);
             lastAppName = currentApp;
             lastWindowTitle = currentTitle;
+            lastDomain = currentDomain || '';
 
             // Debounce: wait after context change
             if (debounceTimer) clearTimeout(debounceTimer);
 
             debounceTimer = setTimeout(async () => {
-                await checkForResurface(currentApp, currentTitle);
+                await checkForResurface(currentApp, currentTitle, currentDomain);
             }, DEBOUNCE_MS);
         } catch (error) {
             console.error('[Loop] Heartbeat poll error:', error);
@@ -105,10 +110,56 @@ export function startHeartbeat() {
     }, HEARTBEAT_POLL_MS);
 }
 
-async function checkForResurface(appName: string, windowTitle: string) {
+function safelyGetDomain(url: string): string | undefined {
+    try {
+        return new URL(url).hostname;
+    } catch {
+        return undefined;
+    }
+}
+
+function isLoopEligibleByCooldown(loop: ReturnType<typeof getLoopById>, settings: UserSettings): boolean {
+    if (!loop) return false;
+    if (loop.status !== 'active') return false;
+
+    const createdAtMs = new Date(loop.created_at).getTime();
+    if (!Number.isNaN(createdAtMs)) {
+        const ageMs = Date.now() - createdAtMs;
+        if (ageMs < settings.cooldowns.afterCaptureMs) {
+            console.log(
+                `[Loop] Skip ${loop.id}: capture cooldown ${Math.ceil((settings.cooldowns.afterCaptureMs - ageMs) / 1000)}s remaining`,
+            );
+            return false;
+        }
+    }
+
+    if (loop.dismissed_until) {
+        const dismissedUntilMs = new Date(loop.dismissed_until).getTime();
+        if (!Number.isNaN(dismissedUntilMs) && Date.now() < dismissedUntilMs) {
+            console.log(
+                `[Loop] Skip ${loop.id}: dismissed until ${loop.dismissed_until}`,
+            );
+            return false;
+        }
+    }
+
+    if (loop.last_shown_at) {
+        const lastShown = new Date(loop.last_shown_at).getTime();
+        const elapsedMs = Date.now() - lastShown;
+        if (elapsedMs < settings.cooldowns.afterShownMs) {
+            console.log(
+                `[Loop] Skip ${loop.id}: shown cooldown ${Math.ceil((settings.cooldowns.afterShownMs - elapsedMs) / 1000)}s remaining`,
+            );
+            return false;
+        }
+    }
+
+    return true;
+}
+
+async function checkForResurface(appName: string, windowTitle: string, domain?: string) {
     try {
         const settings = settingsProvider();
-        if (!isScheduleDue(settings)) return;
 
         const activeCount = getActiveLoopCount();
         if (activeCount === 0) return;
@@ -132,33 +183,7 @@ async function checkForResurface(appName: string, windowTitle: string) {
         for (const match of matches) {
             const loop = getLoopById(match.id);
             if (!loop) continue;
-            if (loop.status !== 'active') continue;
-
-            // Capture cooldown check (minimum age before first reminder)
-            const createdAtMs = new Date(loop.created_at).getTime();
-            if (!Number.isNaN(createdAtMs)) {
-                const ageMs = Date.now() - createdAtMs;
-                if (ageMs < settings.cooldowns.afterCaptureMs) {
-                    continue;
-                }
-            }
-
-            // Dismiss cooldown check
-            if (loop.dismissed_until) {
-                const dismissedUntilMs = new Date(loop.dismissed_until).getTime();
-                if (!Number.isNaN(dismissedUntilMs) && Date.now() < dismissedUntilMs) {
-                    continue;
-                }
-            }
-
-            // Repeat reminder cooldown check
-            if (loop.last_shown_at) {
-                const lastShown = new Date(loop.last_shown_at).getTime();
-                const elapsedMs = Date.now() - lastShown;
-                if (elapsedMs < settings.cooldowns.afterShownMs) {
-                    continue;
-                }
-            }
+            if (!isLoopEligibleByCooldown(loop, settings)) continue;
 
             // Build match breakdown for logging
             const parts: string[] = [];
@@ -177,6 +202,30 @@ async function checkForResurface(appName: string, windowTitle: string) {
                 clarification: loop.clarification,
                 matchBreakdown: parts.join(' + ') || `score: ${(match.finalScore * 100).toFixed(0)}%`,
             });
+        }
+
+        if (candidates.length === 0) {
+            // Fallback path: exact context matching (same app/domain), independent of vector quality.
+            const exactContextMatches = getLoopsByContext(appName, domain)
+                .filter((loop) => isLoopEligibleByCooldown(loop, settings));
+
+            if (exactContextMatches.length > 0) {
+                const fallback = exactContextMatches[0];
+                candidates.push({
+                    loopId: fallback.id,
+                    transcript: fallback.transcript,
+                    appName: fallback.app_name,
+                    windowTitle: fallback.window_title,
+                    createdAt: fallback.created_at,
+                    similarity: 0,
+                    screenshotPath: fallback.screenshot_path,
+                    clarification: fallback.clarification,
+                    matchBreakdown: domain
+                        ? `exact context: ${appName} + ${domain}`
+                        : `exact context: ${appName}`,
+                });
+                console.log(`[Loop] Fallback context match used for ${fallback.id}`);
+            }
         }
 
         if (candidates.length === 0) return;

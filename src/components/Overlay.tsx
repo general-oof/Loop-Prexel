@@ -4,8 +4,8 @@ import type { UserSettings, CaptureContextMode } from '../types/electron';
 
 const FALLBACK_SETTINGS: UserSettings = {
     reminder: { mode: 'daily', basis: 'clock', time: '10:00', lastTriggeredAt: null },
-    hotkeys: { capture: { keys: [29, 56], holdMs: 250 }, dashboard: { keys: [56, 57] } },
-    cooldowns: { afterCaptureMs: 5 * 60 * 1000, afterDismissMs: 30 * 60 * 1000, afterShownMs: 5 * 60 * 1000 },
+    hotkeys: { capture: { keys: [3612, 3640], holdMs: 250 }, dashboard: { keys: [57, 3640] } },
+    cooldowns: { afterCaptureMs: 60 * 1000, afterDismissMs: 30 * 60 * 1000, afterShownMs: 5 * 60 * 1000 },
     captureContext: { mode: 'current', customPlatform: '' },
 };
 
@@ -300,11 +300,18 @@ function Overlay() {
 
     const handleTextSubmit = useCallback(async (text: string) => {
         if (!text.trim()) return;
-        setOverlayState('processing');
+
+        // Optimistic close: hide input immediately after submit.
+        setOverlayState('saved');
+        setTimeout(() => {
+            setOverlayState('idle');
+            window.loopAPI.hideOverlay();
+        }, 280);
 
         try {
             // Use the context captured BEFORE the overlay opened
             const context = textContextRef.current || await window.loopAPI.captureContext();
+            textContextRef.current = null;
             const screenshotPath = await window.loopAPI.captureScreenshot();
             const resolvedContext = resolveContextForCapture(context);
 
@@ -317,16 +324,8 @@ function Overlay() {
                 screenshotPath,
                 timestamp: resolvedContext.timestamp,
             });
-
-            setOverlayState('saved');
-            setTimeout(() => {
-                setOverlayState('idle');
-                window.loopAPI.hideOverlay();
-            }, 1000);
         } catch (error) {
             console.error('[Loop] Text ingest failed:', error);
-            setOverlayState('idle');
-            window.loopAPI.hideOverlay();
         }
     }, [resolveContextForCapture, setOverlayState]);
 

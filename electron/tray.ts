@@ -62,16 +62,34 @@ function createDefaultIcon(): Electron.NativeImage {
     for (let y = 0; y < size; y++) {
         for (let x = 0; x < size; x++) {
             const idx = (y * size + x) * 4;
-            const cx = size / 2;
-            const cy = size / 2;
+            const cx = 8;
+            const cy = 8;
             const dist = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
 
-            if (dist <= 6) {
-                // White circle for monochrome look
+            // Outer ring
+            if (dist >= 4 && dist <= 6) {
                 buf[idx] = 255;
                 buf[idx + 1] = 255;
                 buf[idx + 2] = 255;
-                buf[idx + 3] = dist <= 5 ? 255 : 128;
+                buf[idx + 3] = 235;
+                continue;
+            }
+
+            // Open notch to suggest "loop"
+            if (x >= 10 && y <= 5) {
+                buf[idx + 3] = 0;
+                continue;
+            }
+
+            // Three signal dots
+            const d1 = Math.sqrt((x - 5) ** 2 + (y - 8) ** 2);
+            const d2 = Math.sqrt((x - 8) ** 2 + (y - 8) ** 2);
+            const d3 = Math.sqrt((x - 11) ** 2 + (y - 8) ** 2);
+            if (d1 <= 1 || d2 <= 1 || d3 <= 1) {
+                buf[idx] = 255;
+                buf[idx + 1] = 255;
+                buf[idx + 2] = 255;
+                buf[idx + 3] = 230;
             } else {
                 buf[idx + 3] = 0;
             }

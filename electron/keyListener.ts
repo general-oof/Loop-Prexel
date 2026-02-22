@@ -9,35 +9,56 @@ interface KeyListenerCallbacks {
 }
 
 const FRIENDLY_KEY_NAMES: Record<number, string> = {
-    [UiohookKey.CtrlLeft]: 'Ctrl',
-    [UiohookKey.CtrlRight]: 'Ctrl',
-    [UiohookKey.AltLeft]: 'Alt',
-    [UiohookKey.AltRight]: 'Alt',
-    [UiohookKey.ShiftLeft]: 'Shift',
-    [UiohookKey.ShiftRight]: 'Shift',
-    [UiohookKey.MetaLeft]: 'Win',
-    [UiohookKey.MetaRight]: 'Win',
+    [UiohookKey.Ctrl]: 'Left Ctrl',
+    [UiohookKey.CtrlRight]: 'Right Ctrl',
+    [UiohookKey.Alt]: 'Left Alt',
+    [UiohookKey.AltRight]: 'Right Alt',
+    [UiohookKey.Shift]: 'Left Shift',
+    [UiohookKey.ShiftRight]: 'Right Shift',
+    [UiohookKey.Meta]: 'Left Cmd',
+    [UiohookKey.MetaRight]: 'Right Cmd',
     [UiohookKey.Space]: 'Space',
     [UiohookKey.Enter]: 'Enter',
     [UiohookKey.Escape]: 'Esc',
 };
 
-const CANONICAL_KEYS = {
-    Ctrl: UiohookKey.CtrlLeft,
-    Alt: UiohookKey.AltLeft,
-    Shift: UiohookKey.ShiftLeft,
-    Meta: UiohookKey.MetaLeft,
-};
+function getPlatformDefaultHotkeys(): HotkeySettings {
+    if (process.platform === 'darwin') {
+        return {
+            capture: {
+                keys: [UiohookKey.MetaRight, UiohookKey.AltRight],
+                holdMs: 250,
+            },
+            dashboard: {
+                keys: [UiohookKey.Space, UiohookKey.AltRight],
+            },
+        };
+    }
 
-const DEFAULT_HOTKEYS: HotkeySettings = {
-    capture: {
-        keys: [UiohookKey.CtrlLeft, UiohookKey.AltLeft],
-        holdMs: 250,
-    },
-    dashboard: {
-        keys: [UiohookKey.AltLeft, UiohookKey.Space],
-    },
-};
+    if (process.platform === 'win32') {
+        return {
+            capture: {
+                keys: [UiohookKey.CtrlRight, UiohookKey.AltRight],
+                holdMs: 250,
+            },
+            dashboard: {
+                keys: [UiohookKey.Space, UiohookKey.AltRight],
+            },
+        };
+    }
+
+    return {
+        capture: {
+            keys: [UiohookKey.Ctrl, UiohookKey.Alt],
+            holdMs: 250,
+        },
+        dashboard: {
+            keys: [UiohookKey.Alt, UiohookKey.Space],
+        },
+    };
+}
+
+const DEFAULT_HOTKEYS: HotkeySettings = getPlatformDefaultHotkeys();
 
 let currentHotkeys: HotkeySettings = { ...DEFAULT_HOTKEYS };
 
@@ -48,6 +69,7 @@ const pressedKeys = new Set<number>();
 let isDashboardTriggered = false;
 let isCapturing = false;
 let captureTimer: NodeJS.Timeout | null = null;
+let suppressTriggersUntil = 0;
 
 let recordingTarget: keyof HotkeySettings | null = null;
 let recordingBuffer = new Set<number>();
@@ -58,11 +80,11 @@ function dedupeKeys(keys: number[]): number[] {
 }
 
 function normalizeKeyCode(keyCode: number): number {
-    if (keyCode === UiohookKey.CtrlLeft || keyCode === UiohookKey.CtrlRight) return CANONICAL_KEYS.Ctrl;
-    if (keyCode === UiohookKey.AltLeft || keyCode === UiohookKey.AltRight) return CANONICAL_KEYS.Alt;
-    if (keyCode === UiohookKey.ShiftLeft || keyCode === UiohookKey.ShiftRight) return CANONICAL_KEYS.Shift;
-    if (keyCode === UiohookKey.MetaLeft || keyCode === UiohookKey.MetaRight) return CANONICAL_KEYS.Meta;
     return keyCode;
+}
+
+function suppressTriggers(ms = 500) {
+    suppressTriggersUntil = Date.now() + ms;
 }
 
 function isBindingPressed(keys: number[]): boolean {
@@ -112,7 +134,7 @@ export function getDefaultHotkeys(): HotkeySettings {
 }
 
 export function updateHotkeyBindings(hotkeys: HotkeySettings) {
-    const normalizeBinding = (keys: number[]) => dedupeKeys(keys.map((k) => normalizeKeyCode(k)));
+    const normalizeBinding = (keys: number[]) => dedupeKeys(keys.map((k) => Number(k)).filter((k) => Number.isFinite(k)));
 
     currentHotkeys = {
         capture: {
@@ -150,6 +172,10 @@ export function setupKeyListener(callbacks: KeyListenerCallbacks, hotkeys: Hotke
     uIOhook.on('keydown', (e) => {
         const normalizedKey = normalizeKeyCode(e.keycode);
         pressedKeys.add(normalizedKey);
+
+        if (Date.now() < suppressTriggersUntil) {
+            return;
+        }
 
         if (recordingTarget) {
             recordingBuffer.add(normalizedKey);
@@ -198,10 +224,12 @@ export function setupKeyListener(callbacks: KeyListenerCallbacks, hotkeys: Hotke
             if (captureTimer) {
                 clearTimeout(captureTimer);
                 captureTimer = null;
+                suppressTriggers(700);
                 callbacksRef?.onTextInput();
             }
             else if (isCapturing) {
                 isCapturing = false;
+                suppressTriggers(300);
                 callbacksRef?.onCaptureStop();
             }
         }
@@ -216,6 +244,7 @@ export function stopKeyListener() {
     cancelHotkeyRecording();
     pressedKeys.clear();
     isDashboardTriggered = false;
+    suppressTriggersUntil = 0;
     callbacksRef = null;
     isInitialized = false;
     uIOhook.stop();
