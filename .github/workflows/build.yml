@@ -1,0 +1,43 @@
+name: Build Electron Installers
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: {}
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+      - name: Install dependencies
+        run: npm ci
+      - name: Build (renderer + electron)
+        run: npm run dist:win
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: loop-windows-release
+          path: release/**
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+      - name: Install dependencies
+        run: npm ci
+      - name: Build (renderer + electron)
+        run: npm run dist:mac
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: loop-macos-release
+          path: release/**
